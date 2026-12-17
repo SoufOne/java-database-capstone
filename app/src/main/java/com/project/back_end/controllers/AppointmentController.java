@@ -1,6 +1,28 @@
 package com.project.back_end.controllers;
 
+import com.project.back_end.models.Appointment;
+import com.project.back_end.services.AppointmentService;
+import com.project.back_end.services.Service;
+import com.project.back_end.services.TokenService;
+import com.project.back_end.repo.PatientRepository;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import java.util.Map;
+import jakarta.validation.Valid;
+import org.springframework.format.annotation.DateTimeFormat;
+import java.time.LocalDate;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
 
+
+@RestController
+@RequestMapping("/appointments")
 public class AppointmentController {
 
 // 1. Set Up the Controller Class:
@@ -44,5 +66,75 @@ public class AppointmentController {
 //    - Validates the token for `"patient"` role to ensure the user is authorized to cancel the appointment.
 //    - Calls `AppointmentService` to handle the cancellation process and returns the result.
 
+    private final AppointmentService appointmentService;
+    private final Service service;
+    private final TokenService tokenService;
+    private final PatientRepository patientRepository;
 
+    public AppointmentController(AppointmentService appointmentService,
+            Service service,
+            TokenService tokenService,
+            PatientRepository patientRepository) {
+        this.appointmentService = appointmentService;
+        this.service = service;
+        this.tokenService = tokenService;
+        this.patientRepository = patientRepository;
+    }
+
+    @GetMapping("/{date}/{patientName}/{token}")
+    public ResponseEntity<?> getAppointments(
+            @PathVariable("date") @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
+            @PathVariable("patientName") String patientName, @PathVariable("token") String token) {
+        ResponseEntity<Map<String, String>> check = service.validateToken(token, "doctor");
+        if (!check.getStatusCode().is2xxSuccessful()) {
+            return check;
+        }
+        return ResponseEntity.ok(appointmentService.getAppointments(patientName, date, token));
+    }
+
+    @PostMapping("/{token}")
+    public ResponseEntity<Map<String, String>> bookAppointment(@Valid @RequestBody Appointment appointment,
+            @PathVariable("token") String token) {
+        ResponseEntity<Map<String, String>> check = service.validateToken(token, "patient");
+        if (!check.getStatusCode().is2xxSuccessful()) {
+            return check;
+        }
+        // The patient comes from the token, not from the request body
+        appointment.setPatient(patientRepository.findByEmail(tokenService.extractEmail(token)));
+        appointment.setId(null);
+        int slot = service.validateAppointment(appointment);
+        if (slot == -1) {
+            return reply(HttpStatus.BAD_REQUEST, "Invalid doctor id");
+        }
+        if (slot == 0) {
+            return reply(HttpStatus.CONFLICT, "That time slot is not available");
+        }
+        return appointmentService.bookAppointment(appointment) == 1
+                ? reply(HttpStatus.CREATED, "Appointment booked")
+                : reply(HttpStatus.INTERNAL_SERVER_ERROR, "Could not book the appointment");
+    }
+
+    @PutMapping("/{token}")
+    public ResponseEntity<Map<String, String>> updateAppointment(@Valid @RequestBody Appointment appointment,
+            @PathVariable("token") String token) {
+        ResponseEntity<Map<String, String>> check = service.validateToken(token, "patient");
+        if (!check.getStatusCode().is2xxSuccessful()) {
+            return check;
+        }
+        return appointmentService.updateAppointment(appointment, token);
+    }
+
+    @DeleteMapping("/{id}/{token}")
+    public ResponseEntity<Map<String, String>> cancelAppointment(@PathVariable("id") long id,
+            @PathVariable("token") String token) {
+        ResponseEntity<Map<String, String>> check = service.validateToken(token, "patient");
+        if (!check.getStatusCode().is2xxSuccessful()) {
+            return check;
+        }
+        return appointmentService.cancelAppointment(id, token);
+    }
+
+    private static ResponseEntity<Map<String, String>> reply(HttpStatus status, String message) {
+        return ResponseEntity.status(status).body(Map.of("message", message));
+    }
 }

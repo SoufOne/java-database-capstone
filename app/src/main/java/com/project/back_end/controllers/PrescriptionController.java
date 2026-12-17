@@ -1,5 +1,24 @@
 package com.project.back_end.controllers;
 
+import com.project.back_end.models.Appointment;
+import com.project.back_end.models.Prescription;
+import com.project.back_end.services.AppointmentService;
+import com.project.back_end.services.PrescriptionService;
+import com.project.back_end.services.Service;
+import com.project.back_end.services.TokenService;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import java.util.Map;
+import jakarta.validation.Valid;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+@RequestMapping("${api.path}prescription")
 public class PrescriptionController {
     
 // 1. Set Up the Controller Class:
@@ -29,5 +48,56 @@ public class PrescriptionController {
 //    - If the token is valid, fetches the prescription using the `PrescriptionService`.
 //    - Returns the prescription details or an appropriate error message if validation fails.
 
+    private final PrescriptionService prescriptionService;
+    private final Service service;
+    private final AppointmentService appointmentService;
+    private final TokenService tokenService;
 
+    public PrescriptionController(PrescriptionService prescriptionService,
+            Service service,
+            AppointmentService appointmentService,
+            TokenService tokenService) {
+        this.prescriptionService = prescriptionService;
+        this.service = service;
+        this.appointmentService = appointmentService;
+        this.tokenService = tokenService;
+    }
+
+    @PostMapping("/{token}")
+    public ResponseEntity<Map<String, String>> savePrescription(@Valid @RequestBody Prescription prescription,
+            @PathVariable("token") String token) {
+        ResponseEntity<Map<String, String>> check = service.validateToken(token, "doctor");
+        if (!check.getStatusCode().is2xxSuccessful()) {
+            return check;
+        }
+        if (!isOwnAppointment(prescription.getAppointmentId(), token)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(Map.of("message", "This is not one of your appointments"));
+        }
+        ResponseEntity<Map<String, String>> result = prescriptionService.savePrescription(prescription);
+        if (result.getStatusCode().is2xxSuccessful()) {
+            appointmentService.changeStatus(prescription.getAppointmentId(), 1);
+        }
+        return result;
+    }
+
+    @GetMapping("/{appointmentId}/{token}")
+    public ResponseEntity<?> getPrescription(@PathVariable("appointmentId") Long appointmentId,
+            @PathVariable("token") String token) {
+        ResponseEntity<Map<String, String>> check = service.validateToken(token, "doctor");
+        if (!check.getStatusCode().is2xxSuccessful()) {
+            return check;
+        }
+        if (!isOwnAppointment(appointmentId, token)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(Map.of("message", "This is not one of your appointments"));
+        }
+        return prescriptionService.getPrescription(appointmentId);
+    }
+
+    private boolean isOwnAppointment(Long appointmentId, String token) {
+        Appointment appointment = appointmentService.findById(appointmentId);
+        return appointment != null
+                && appointment.getDoctor().getEmail().equals(tokenService.extractEmail(token));
+    }
 }

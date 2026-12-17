@@ -1,5 +1,23 @@
 package com.project.back_end.controllers;
 
+import com.project.back_end.DTO.Login;
+import com.project.back_end.models.Patient;
+import com.project.back_end.services.PatientService;
+import com.project.back_end.services.Service;
+import com.project.back_end.services.TokenService;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import java.util.Map;
+import jakarta.validation.Valid;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+@RequestMapping("/patient")
 public class PatientController {
 
 // 1. Set Up the Controller Class:
@@ -45,8 +63,73 @@ public class PatientController {
 //    - Token must be valid for a `"patient"` role.
 //    - If valid, delegates filtering logic to the shared service and returns the filtered result.
 
+    private final PatientService patientService;
+    private final Service service;
+    private final TokenService tokenService;
 
+    public PatientController(PatientService patientService,
+            Service service,
+            TokenService tokenService) {
+        this.patientService = patientService;
+        this.service = service;
+        this.tokenService = tokenService;
+    }
 
+    @GetMapping("/{token}")
+    public ResponseEntity<?> getPatient(@PathVariable("token") String token) {
+        ResponseEntity<Map<String, String>> check = service.validateToken(token, "patient");
+        if (!check.getStatusCode().is2xxSuccessful()) {
+            return check;
+        }
+        return patientService.getPatientDetails(token);
+    }
+
+    @PostMapping
+    public ResponseEntity<Map<String, String>> createPatient(@Valid @RequestBody Patient patient) {
+        if (!service.validatePatient(patient)) {
+            return reply(HttpStatus.CONFLICT, "Patient with this email or phone number already exists");
+        }
+        return patientService.createPatient(patient) == 1
+                ? reply(HttpStatus.CREATED, "Signup successful")
+                : reply(HttpStatus.INTERNAL_SERVER_ERROR, "Could not create the patient");
+    }
+
+    @PostMapping("/login")
+    public ResponseEntity<Map<String, String>> login(@Valid @RequestBody Login login) {
+        return service.validatePatientLogin(login);
+    }
+
+    // user is "patient" (own appointments only) or "doctor" (only the appointments with that doctor)
+    @GetMapping("/{id}/{user}/{token}")
+    public ResponseEntity<?> getPatientAppointment(@PathVariable("id") Long id, @PathVariable("user") String user,
+            @PathVariable("token") String token) {
+        if (!user.equals("patient") && !user.equals("doctor")) {
+            return reply(HttpStatus.FORBIDDEN, "Not allowed");
+        }
+        ResponseEntity<Map<String, String>> check = service.validateToken(token, user);
+        if (!check.getStatusCode().is2xxSuccessful()) {
+            return check;
+        }
+        if (user.equals("patient") && !patientService.isSelf(id, token)) {
+            return reply(HttpStatus.FORBIDDEN, "You can only see your own appointments");
+        }
+        if (user.equals("doctor")) {
+            return patientService.getPatientAppointmentForDoctor(id, tokenService.extractEmail(token));
+        }
+        return patientService.getPatientAppointment(id);
+    }
+
+    @GetMapping("/filter/{condition}/{name}/{token}")
+    public ResponseEntity<?> filterPatientAppointment(@PathVariable("condition") String condition,
+            @PathVariable("name") String name, @PathVariable("token") String token) {
+        ResponseEntity<Map<String, String>> check = service.validateToken(token, "patient");
+        if (!check.getStatusCode().is2xxSuccessful()) {
+            return check;
+        }
+        return service.filterPatient(condition, name, token);
+    }
+
+    private static ResponseEntity<Map<String, String>> reply(HttpStatus status, String message) {
+        return ResponseEntity.status(status).body(Map.of("message", message));
+    }
 }
-
-

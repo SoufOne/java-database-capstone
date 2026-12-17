@@ -1,6 +1,27 @@
 package com.project.back_end.controllers;
 
+import com.project.back_end.DTO.Login;
+import com.project.back_end.models.Doctor;
+import com.project.back_end.services.DoctorService;
+import com.project.back_end.services.Service;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import java.util.Map;
+import jakarta.validation.Valid;
+import org.springframework.format.annotation.DateTimeFormat;
+import java.time.LocalDate;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
 
+
+@RestController
+@RequestMapping("${api.path}doctor")
 public class DoctorController {
 
 // 1. Set Up the Controller Class:
@@ -57,5 +78,86 @@ public class DoctorController {
 //    - Accepts `name`, `time`, and `speciality` as path variables.
 //    - Calls the shared `Service` to perform filtering logic and returns matching doctors in the response.
 
+    private final DoctorService doctorService;
+    private final Service service;
 
+    public DoctorController(DoctorService doctorService,
+            Service service) {
+        this.doctorService = doctorService;
+        this.service = service;
+    }
+
+    @GetMapping("/availability/{user}/{doctorId}/{date}/{token}")
+    public ResponseEntity<?> getDoctorAvailability(@PathVariable("user") String user,
+            @PathVariable("doctorId") Long doctorId,
+            @PathVariable("date") @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
+            @PathVariable("token") String token) {
+        ResponseEntity<Map<String, String>> check = service.validateToken(token, user);
+        if (!check.getStatusCode().is2xxSuccessful()) {
+            return check;
+        }
+        return ResponseEntity.ok(Map.of("availability", doctorService.getDoctorAvailability(doctorId, date)));
+    }
+
+    @GetMapping
+    public ResponseEntity<Map<String, Object>> getDoctor() {
+        return ResponseEntity.ok(Map.of("doctors", doctorService.getDoctors()));
+    }
+
+    @PostMapping("/{token}")
+    public ResponseEntity<Map<String, String>> saveDoctor(@Valid @RequestBody Doctor doctor,
+            @PathVariable("token") String token) {
+        ResponseEntity<Map<String, String>> check = service.validateToken(token, "admin");
+        if (!check.getStatusCode().is2xxSuccessful()) {
+            return check;
+        }
+        return switch (doctorService.saveDoctor(doctor)) {
+            case 1 -> reply(HttpStatus.CREATED, "Doctor added");
+            case -1 -> reply(HttpStatus.CONFLICT, "Doctor already exists");
+            default -> reply(HttpStatus.INTERNAL_SERVER_ERROR, "Could not add the doctor");
+        };
+    }
+
+    @PostMapping("/login")
+    public ResponseEntity<Map<String, String>> doctorLogin(@Valid @RequestBody Login login) {
+        return doctorService.validateDoctor(login);
+    }
+
+    @PutMapping("/{token}")
+    public ResponseEntity<Map<String, String>> updateDoctor(@Valid @RequestBody Doctor doctor,
+            @PathVariable("token") String token) {
+        ResponseEntity<Map<String, String>> check = service.validateToken(token, "admin");
+        if (!check.getStatusCode().is2xxSuccessful()) {
+            return check;
+        }
+        return switch (doctorService.updateDoctor(doctor)) {
+            case 1 -> reply(HttpStatus.OK, "Doctor updated");
+            case -1 -> reply(HttpStatus.NOT_FOUND, "Doctor not found");
+            default -> reply(HttpStatus.INTERNAL_SERVER_ERROR, "Could not update the doctor");
+        };
+    }
+
+    @DeleteMapping("/{id}/{token}")
+    public ResponseEntity<Map<String, String>> deleteDoctor(@PathVariable("id") long id,
+            @PathVariable("token") String token) {
+        ResponseEntity<Map<String, String>> check = service.validateToken(token, "admin");
+        if (!check.getStatusCode().is2xxSuccessful()) {
+            return check;
+        }
+        return switch (doctorService.deleteDoctor(id)) {
+            case 1 -> reply(HttpStatus.OK, "Doctor deleted");
+            case -1 -> reply(HttpStatus.NOT_FOUND, "Doctor not found");
+            default -> reply(HttpStatus.INTERNAL_SERVER_ERROR, "Could not delete the doctor");
+        };
+    }
+
+    @GetMapping("/filter/{name}/{time}/{speciality}")
+    public ResponseEntity<Map<String, Object>> filter(@PathVariable("name") String name,
+            @PathVariable("time") String time, @PathVariable("speciality") String speciality) {
+        return ResponseEntity.ok(service.filterDoctor(name, speciality, time));
+    }
+
+    private static ResponseEntity<Map<String, String>> reply(HttpStatus status, String message) {
+        return ResponseEntity.status(status).body(Map.of("message", message));
+    }
 }

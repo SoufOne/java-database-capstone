@@ -1,8 +1,20 @@
 package com.project.back_end.services;
 
+import com.project.back_end.DTO.Login;
+import com.project.back_end.models.Admin;
+import com.project.back_end.models.Appointment;
+import com.project.back_end.models.Doctor;
+import com.project.back_end.models.Patient;
+import com.project.back_end.repo.AdminRepository;
+import com.project.back_end.repo.DoctorRepository;
+import com.project.back_end.repo.PatientRepository;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import java.util.Map;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import java.time.LocalTime;
+import java.util.List;
 
 @org.springframework.stereotype.Service
 public class Service {
@@ -67,10 +79,27 @@ public class Service {
 // - If no filters are provided, it retrieves all appointments for the patient.
 // This flexible method supports patient-specific querying and enhances user experience on the client side.
 
-    private final TokenService tokenService;
+    private static final Logger log = LoggerFactory.getLogger(Service.class);
 
-    public Service(TokenService tokenService) {
+    private final TokenService tokenService;
+    private final AdminRepository adminRepository;
+    private final DoctorRepository doctorRepository;
+    private final PatientRepository patientRepository;
+    private final DoctorService doctorService;
+    private final PatientService patientService;
+
+    public Service(TokenService tokenService,
+            AdminRepository adminRepository,
+            DoctorRepository doctorRepository,
+            PatientRepository patientRepository,
+            DoctorService doctorService,
+            PatientService patientService) {
         this.tokenService = tokenService;
+        this.adminRepository = adminRepository;
+        this.doctorRepository = doctorRepository;
+        this.patientRepository = patientRepository;
+        this.doctorService = doctorService;
+        this.patientService = patientService;
     }
 
     // An empty body with 200 OK means the token is valid for this role
@@ -78,7 +107,103 @@ public class Service {
         if (tokenService.validateToken(token, role)) {
             return ResponseEntity.ok(Map.of());
         }
-        return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
-                .body(Map.of("message", "Invalid or expired token"));
+        return reply(HttpStatus.UNAUTHORIZED, "Invalid or expired token");
+    }
+
+    public ResponseEntity<Map<String, String>> validateAdmin(Admin credentials) {
+        try {
+            Admin admin = adminRepository.findByUsername(credentials.getUsername());
+            if (admin == null || !admin.getPassword().equals(credentials.getPassword())) {
+                return reply(HttpStatus.UNAUTHORIZED, "Invalid username or password");
+            }
+            return ResponseEntity.ok(Map.of("token", tokenService.generateToken(admin.getUsername())));
+        } catch (Exception e) {
+            log.error("Admin login failed", e);
+            return reply(HttpStatus.INTERNAL_SERVER_ERROR, "Internal server error");
+        }
+    }
+
+    public Map<String, Object> filterDoctor(String name, String specialty, String time) {
+        boolean hasName = present(name);
+        boolean hasSpecialty = present(specialty);
+        boolean hasTime = present(time);
+
+        if (hasName && hasSpecialty && hasTime) {
+            return doctorService.filterDoctorsByNameSpecilityandTime(name, specialty, time);
+        }
+        if (hasName && hasSpecialty) {
+            return doctorService.filterDoctorByNameAndSpecility(name, specialty);
+        }
+        if (hasName && hasTime) {
+            return doctorService.filterDoctorByNameAndTime(name, time);
+        }
+        if (hasSpecialty && hasTime) {
+            return doctorService.filterDoctorByTimeAndSpecility(specialty, time);
+        }
+        if (hasName) {
+            return doctorService.findDoctorByName(name);
+        }
+        if (hasSpecialty) {
+            return doctorService.filterDoctorBySpecility(specialty);
+        }
+        if (hasTime) {
+            return doctorService.filterDoctorsByTime(time);
+        }
+        return Map.of("doctors", doctorService.getDoctors());
+    }
+
+    // 1 = the slot is free, 0 = it is not, -1 = the doctor does not exist
+    public int validateAppointment(Appointment appointment) {
+        Long doctorId = appointment.getDoctor() == null ? null : appointment.getDoctor().getId();
+        Doctor doctor = doctorId == null ? null : doctorRepository.findById(doctorId).orElse(null);
+        if (doctor == null) {
+            return -1;
+        }
+        LocalTime requested = appointment.getAppointmentTime().toLocalTime();
+        List<String> free = doctorService.getDoctorAvailability(
+                doctorId, appointment.getAppointmentTime().toLocalDate(), appointment.getId());
+        return free.stream().anyMatch(slot -> DoctorService.startOf(slot).equals(requested)) ? 1 : 0;
+    }
+
+    // true when no patient uses this email or phone number yet
+    public boolean validatePatient(Patient patient) {
+        return patientRepository.findByEmail(patient.getEmail()) == null
+                && patientRepository.findByEmailOrPhone(patient.getEmail(), patient.getPhone()) == null;
+    }
+
+    public ResponseEntity<Map<String, String>> validatePatientLogin(Login login) {
+        try {
+            Patient patient = patientRepository.findByEmail(login.getEmail());
+            if (patient == null || !patient.getPassword().equals(login.getPassword())) {
+                return reply(HttpStatus.UNAUTHORIZED, "Invalid email or password");
+            }
+            return ResponseEntity.ok(Map.of("token", tokenService.generateToken(patient.getEmail())));
+        } catch (Exception e) {
+            log.error("Patient login failed", e);
+            return reply(HttpStatus.INTERNAL_SERVER_ERROR, "Internal server error");
+        }
+    }
+
+    public ResponseEntity<Map<String, Object>> filterPatient(String condition, String name, String token) {
+        Patient patient = patientRepository.findByEmail(tokenService.extractEmail(token));
+        if (present(condition) && present(name)) {
+            return patientService.filterByDoctorAndCondition(condition, name, patient.getId());
+        }
+        if (present(condition)) {
+            return patientService.filterByCondition(condition, patient.getId());
+        }
+        if (present(name)) {
+            return patientService.filterByDoctor(name, patient.getId());
+        }
+        return patientService.getPatientAppointment(patient.getId());
+    }
+
+    // The frontend sends the text "null" for a filter that is not set
+    private static boolean present(String value) {
+        return value != null && !value.isBlank() && !value.equalsIgnoreCase("null");
+    }
+
+    private static ResponseEntity<Map<String, String>> reply(HttpStatus status, String message) {
+        return ResponseEntity.status(status).body(Map.of("message", message));
     }
 }

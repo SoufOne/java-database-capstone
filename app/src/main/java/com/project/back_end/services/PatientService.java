@@ -1,5 +1,19 @@
 package com.project.back_end.services;
 
+import com.project.back_end.DTO.AppointmentDTO;
+import com.project.back_end.models.Appointment;
+import com.project.back_end.models.Patient;
+import com.project.back_end.repo.AppointmentRepository;
+import com.project.back_end.repo.PatientRepository;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import java.util.Map;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.transaction.annotation.Transactional;
+import java.util.List;
+
+@org.springframework.stereotype.Service
 public class PatientService {
 // 1. **Add @Service Annotation**:
 //    - The `@Service` annotation is used to mark this class as a Spring service component. 
@@ -53,6 +67,98 @@ public class PatientService {
 //    - The service uses `AppointmentDTO` to transfer appointment-related data between layers. This ensures that sensitive or unnecessary data (e.g., password or private patient information) is not exposed in the response.
 //    - Instruction: Ensure that DTOs are used appropriately to limit the exposure of internal data and only send the relevant fields to the client.
 
+    private static final Logger log = LoggerFactory.getLogger(PatientService.class);
 
+    private final PatientRepository patientRepository;
+    private final AppointmentRepository appointmentRepository;
+    private final TokenService tokenService;
 
+    public PatientService(PatientRepository patientRepository,
+            AppointmentRepository appointmentRepository,
+            TokenService tokenService) {
+        this.patientRepository = patientRepository;
+        this.appointmentRepository = appointmentRepository;
+        this.tokenService = tokenService;
+    }
+
+    // 1 = created, 0 = error
+    public int createPatient(Patient patient) {
+        try {
+            patient.setId(null); // never overwrite an existing record
+            patientRepository.save(patient);
+            return 1;
+        } catch (Exception e) {
+            log.error("Could not create patient", e);
+            return 0;
+        }
+    }
+
+    @Transactional(readOnly = true)
+    public ResponseEntity<Map<String, Object>> getPatientAppointment(Long patientId) {
+        return appointments(appointmentRepository.findByPatientId(patientId));
+    }
+
+    @Transactional(readOnly = true)
+    public ResponseEntity<Map<String, Object>> filterByCondition(String condition, Long patientId) {
+        Integer status = statusFor(condition);
+        if (status == null) {
+            return invalidCondition();
+        }
+        return appointments(
+                appointmentRepository.findByPatient_IdAndStatusOrderByAppointmentTimeAsc(patientId, status));
+    }
+
+    @Transactional(readOnly = true)
+    public ResponseEntity<Map<String, Object>> filterByDoctor(String doctorName, Long patientId) {
+        return appointments(appointmentRepository.filterByDoctorNameAndPatientId(doctorName, patientId));
+    }
+
+    @Transactional(readOnly = true)
+    public ResponseEntity<Map<String, Object>> filterByDoctorAndCondition(String condition, String doctorName,
+                                                                          Long patientId) {
+        Integer status = statusFor(condition);
+        if (status == null) {
+            return invalidCondition();
+        }
+        return appointments(
+                appointmentRepository.filterByDoctorNameAndPatientIdAndStatus(doctorName, patientId, status));
+    }
+
+    @Transactional(readOnly = true)
+    public ResponseEntity<Map<String, Object>> getPatientDetails(String token) {
+        Patient patient = patientRepository.findByEmail(tokenService.extractEmail(token));
+        if (patient == null) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("message", "Patient not found"));
+        }
+        return ResponseEntity.ok(Map.of("patient", patient));
+    }
+
+    // A doctor gets only this patient's appointments with that doctor
+    @Transactional(readOnly = true)
+    public ResponseEntity<Map<String, Object>> getPatientAppointmentForDoctor(Long patientId, String doctorEmail) {
+        return appointments(appointmentRepository.findByPatientId(patientId).stream()
+                .filter(a -> a.getDoctor().getEmail().equals(doctorEmail))
+                .toList());
+    }
+
+    public boolean isSelf(Long patientId, String token) {
+        Patient patient = patientRepository.findByEmail(tokenService.extractEmail(token));
+        return patient != null && patient.getId().equals(patientId);
+    }
+
+    private static Integer statusFor(String condition) {
+        if ("future".equalsIgnoreCase(condition)) {
+            return 0;
+        }
+        return "past".equalsIgnoreCase(condition) ? 1 : null;
+    }
+
+    private static ResponseEntity<Map<String, Object>> invalidCondition() {
+        return ResponseEntity.badRequest().body(Map.of("message", "Condition must be 'past' or 'future'"));
+    }
+
+    private static ResponseEntity<Map<String, Object>> appointments(List<Appointment> list) {
+        List<AppointmentDTO> dtos = list.stream().map(AppointmentService::toDto).toList();
+        return ResponseEntity.ok(Map.of("appointments", dtos));
+    }
 }

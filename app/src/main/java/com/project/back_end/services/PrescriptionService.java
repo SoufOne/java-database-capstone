@@ -1,5 +1,14 @@
 package com.project.back_end.services;
 
+import com.project.back_end.models.Prescription;
+import com.project.back_end.repo.PrescriptionRepository;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import java.util.Map;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+@org.springframework.stereotype.Service
 public class PrescriptionService {
     
  // 1. **Add @Service Annotation**:
@@ -30,5 +39,38 @@ public class PrescriptionService {
 //    - If an error occurs, the method logs the error and returns an HTTP `500 Internal Server Error` response with a corresponding error message.
 //    - Instruction: Ensure that all potential exceptions are handled properly, and meaningful responses are returned to the client.
 
+    private static final Logger log = LoggerFactory.getLogger(PrescriptionService.class);
 
+    private final PrescriptionRepository prescriptionRepository;
+
+    public PrescriptionService(PrescriptionRepository prescriptionRepository) {
+        this.prescriptionRepository = prescriptionRepository;
+    }
+
+    public ResponseEntity<Map<String, String>> savePrescription(Prescription prescription) {
+        try {
+            if (!prescriptionRepository.findByAppointmentId(prescription.getAppointmentId()).isEmpty()) {
+                return ResponseEntity.badRequest()
+                        .body(Map.of("message", "A prescription already exists for this appointment"));
+            }
+            prescription.setId(null);
+            prescriptionRepository.save(prescription);
+            return ResponseEntity.status(HttpStatus.CREATED).body(Map.of("message", "Prescription saved"));
+        } catch (Exception e) {
+            log.error("Could not save prescription", e);
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                    .body(Map.of("message", "Could not save the prescription"));
+        }
+    }
+
+    public ResponseEntity<Map<String, Object>> getPrescription(Long appointmentId) {
+        try {
+            return ResponseEntity.ok(
+                    Map.of("prescription", prescriptionRepository.findByAppointmentId(appointmentId)));
+        } catch (Exception e) {
+            log.error("Could not fetch prescription", e);
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                    .body(Map.of("message", "Could not fetch the prescription"));
+        }
+    }
 }
