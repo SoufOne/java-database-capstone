@@ -41,7 +41,7 @@
     font-size: 15px;
     outline: none;
     transition: 0.3s;
-    font-family: "Verdana";
+    font-family: Verdana, sans-serif;
   }
 
   input:focus, textarea:focus {

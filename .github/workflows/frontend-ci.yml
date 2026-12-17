@@ -1,0 +1,36 @@
+name: Frontend CI
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: Install linters
+        run: >
+          npm install --no-save --no-package-lock
+          htmlhint@1 stylelint@16 stylelint-config-recommended@14
+          eslint@9 @eslint/js@9 globals@15
+
+      - name: Lint HTML
+        run: >
+          npx htmlhint
+          "app/src/main/resources/static/**/*.html"
+          "app/src/main/resources/templates/**/*.html"
+
+      - name: Lint CSS
+        if: ${{ !cancelled() }}
+        run: npx stylelint "app/src/main/resources/static/**/*.css"
+
+      - name: Lint JavaScript
+        if: ${{ !cancelled() }}
+        run: npx eslint app/src/main/resources/static/js
