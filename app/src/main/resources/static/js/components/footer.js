@@ -102,3 +102,31 @@
   Call the renderFooter function to populate the footer in the page
 
 */
+
+function renderFooter() {
+  const footer = document.getElementById("footer");
+  if (!footer) return;
+
+  const column = (title, links) => `
+    <div class="footer-column">
+      <h4>${title}</h4>
+      ${links.map((link) => `<a href="#">${link}</a>`).join("")}
+    </div>`;
+
+  footer.innerHTML = `
+    <footer class="footer">
+      <div class="footer-container">
+        <div class="footer-logo">
+          <img src="/assets/images/logo/logo.png" alt="Hospital CMS Logo">
+          <p>© Copyright ${new Date().getFullYear()}. All Rights Reserved by Hospital CMS.</p>
+        </div>
+        <div class="footer-links">
+          ${column("Company", ["About", "Careers", "Press"])}
+          ${column("Support", ["Account", "Help Center", "Contact Us"])}
+          ${column("Legals", ["Terms &amp; Conditions", "Privacy Policy", "Licensing"])}
+        </div>
+      </div>
+    </footer>`;
+}
+
+renderFooter();

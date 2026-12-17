@@ -70,3 +70,76 @@
 
     If saving fails, show an error message
 */
+
+import { openModal } from "./components/modals.js";
+import { createDoctorCard } from "./components/doctorCard.js";
+import { getDoctors, filterDoctors, saveDoctor } from "./services/doctorServices.js";
+
+// Used by the inline handler in the header and by modals.js
+window.openModal = openModal;
+
+const content = document.getElementById("content");
+const searchBar = document.getElementById("searchBar");
+const filterTime = document.getElementById("filterTime");
+const filterSpecialty = document.getElementById("filterSpecialty");
+let latestRequest = 0;
+
+function renderDoctorCards(doctors) {
+  content.replaceChildren(...doctors.map(createDoctorCard));
+  if (!doctors.length) content.textContent = "No doctors found with the given filters.";
+}
+
+function fillSpecialties(doctors) {
+  const names = [...new Set(doctors.map((d) => d.specialty))].sort();
+  names.forEach((name) => filterSpecialty.add(new Option(name, name)));
+}
+
+async function loadDoctorCards() {
+  const doctors = await getDoctors();
+  renderDoctorCards(doctors);
+  fillSpecialties(doctors);
+}
+
+async function filterDoctorsOnChange() {
+  const request = ++latestRequest;
+  try {
+    const result = await filterDoctors(searchBar.value.trim(), filterTime.value, filterSpecialty.value);
+    // Ignore responses that arrive after a newer search
+    if (request === latestRequest) renderDoctorCards(result.doctors ?? []);
+  } catch (error) {
+    alert(`Error filtering doctors: ${error.message}`);
+  }
+}
+
+window.adminAddDoctor = async () => {
+  const value = (id) => document.getElementById(id).value.trim();
+  const token = localStorage.getItem("token");
+  if (!token) {
+    alert("You are not logged in. Please log in again.");
+    return;
+  }
+
+  const doctor = {
+    name: value("doctorName"),
+    specialty: value("specialization"),
+    email: value("doctorEmail"),
+    password: document.getElementById("doctorPassword").value,
+    phone: value("doctorPhone"),
+    availableTimes: [...document.querySelectorAll('input[name="availability"]:checked')].map((box) => box.value)
+  };
+
+  const result = await saveDoctor(doctor, token);
+  if (result.success) {
+    alert(result.message || "Doctor added.");
+    document.getElementById("modal").style.display = "none";
+    window.location.reload();
+  } else {
+    alert(result.message || "Could not add the doctor.");
+  }
+};
+
+searchBar.addEventListener("input", filterDoctorsOnChange);
+filterTime.addEventListener("change", filterDoctorsOnChange);
+filterSpecialty.addEventListener("change", filterDoctorsOnChange);
+
+loadDoctorCards();

@@ -39,3 +39,64 @@ Import the overlay function for booking appointments from loggedPatient.js
   Append doctor info and action buttons to the car
   Return the complete doctor card element
 */
+
+import { deleteDoctor } from "../services/doctorServices.js";
+import { getPatientData } from "../services/patientServices.js";
+
+function element(tag, text, className) {
+  const node = document.createElement(tag);
+  if (text) node.textContent = text;
+  if (className) node.className = className;
+  return node;
+}
+
+export function createDoctorCard(doctor) {
+  const card = element("div", "", "doctor-card");
+  const role = localStorage.getItem("userRole");
+
+  const info = element("div", "", "doctor-info");
+  info.append(
+    element("h3", doctor.name),
+    element("p", `Specialty: ${doctor.specialty}`),
+    element("p", `Email: ${doctor.email}`),
+    element("p", `Available: ${(doctor.availableTimes ?? []).join(", ") || "No times set"}`)
+  );
+
+  const actions = element("div", "", "card-actions");
+  const addButton = (label, onClick) => {
+    const button = element("button", label);
+    button.type = "button";
+    button.addEventListener("click", onClick);
+    actions.append(button);
+  };
+
+  if (role === "admin") {
+    addButton("Delete", async () => {
+      if (!confirm(`Delete ${doctor.name}?`)) return;
+      const result = await deleteDoctor(doctor.id, localStorage.getItem("token"));
+      alert(result.message || (result.success ? "Doctor deleted." : "Delete failed."));
+      if (result.success) card.remove();
+    });
+  } else if (role === "patient") {
+    addButton("Book Now", () => alert("Please log in to book an appointment."));
+  } else if (role === "loggedPatient") {
+    addButton("Book Now", async (event) => {
+      const token = localStorage.getItem("token");
+      if (!token) {
+        window.location.href = "/";
+        return;
+      }
+      const patient = await getPatientData(token);
+      if (!patient) {
+        alert("Could not load your details. Please log in again.");
+        return;
+      }
+      // Loaded on demand so the admin page does not depend on patient code
+      const { showBookingOverlay } = await import("../loggedPatient.js");
+      showBookingOverlay(event, doctor, patient);
+    });
+  }
+
+  card.append(info, actions);
+  return card;
+}

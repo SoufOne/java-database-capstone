@@ -52,3 +52,69 @@
     - Call renderContent() (assumes it sets up the UI layout)
     - Call loadAppointments() to display today's appointments by default
 */
+
+import { getAllAppointments } from "./services/appointmentRecordService.js";
+import { createPatientRow } from "./components/patientRows.js";
+
+const tableBody = document.getElementById("patientTableBody");
+const searchBar = document.getElementById("searchBar");
+const datePicker = document.getElementById("datePicker");
+const token = localStorage.getItem("token");
+
+// en-CA formats as YYYY-MM-DD in local time
+const today = () => new Date().toLocaleDateString("en-CA");
+
+let selectedDate = today();
+let patientName = "null"; // the backend expects "null" when there is no filter
+let latestRequest = 0;
+
+function showMessage(message) {
+  const row = document.createElement("tr");
+  const cell = document.createElement("td");
+  cell.colSpan = 5;
+  cell.className = "noPatientRecord";
+  cell.textContent = message;
+  row.append(cell);
+  tableBody.replaceChildren(row);
+}
+
+async function loadAppointments() {
+  const request = ++latestRequest;
+  try {
+    const data = await getAllAppointments(selectedDate, encodeURIComponent(patientName), token);
+    if (request !== latestRequest) return;
+
+    const appointments = data.appointments ?? [];
+    if (!appointments.length) {
+      showMessage(selectedDate === today() ? "No Appointments found for today." : "No Appointments found for this date.");
+      return;
+    }
+
+    tableBody.replaceChildren(...appointments.map((a) => {
+      const patient = { id: a.patientId, name: a.patientName, phone: a.patientPhone, email: a.patientEmail };
+      return createPatientRow(patient, a.id, a.doctorId);
+    }));
+  } catch (error) {
+    console.error("Error loading appointments:", error);
+    if (request === latestRequest) showMessage("Error loading appointments. Try again later.");
+  }
+}
+
+searchBar.addEventListener("input", () => {
+  patientName = searchBar.value.trim() || "null";
+  loadAppointments();
+});
+
+document.getElementById("todayButton").addEventListener("click", () => {
+  selectedDate = today();
+  datePicker.value = selectedDate;
+  loadAppointments();
+});
+
+datePicker.addEventListener("change", () => {
+  selectedDate = datePicker.value || today();
+  loadAppointments();
+});
+
+datePicker.value = selectedDate;
+loadAppointments();

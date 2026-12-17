@@ -56,3 +56,44 @@
     - Log the error to the console
     - Show a generic error message
 */
+
+import { openModal } from "../components/modals.js";
+import { API_BASE_URL } from "../config/config.js";
+
+const ADMIN_API = `${API_BASE_URL}/admin`;
+const DOCTOR_API = `${API_BASE_URL}/doctor/login`;
+
+window.onload = () => {
+  document.getElementById("adminLogin")?.addEventListener("click", () => openModal("adminLogin"));
+  document.getElementById("doctorLogin")?.addEventListener("click", () => openModal("doctorLogin"));
+};
+
+async function login(url, credentials, role) {
+  try {
+    const response = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(credentials)
+    });
+    if (!response.ok) {
+      alert("Invalid credentials. Please try again.");
+      return;
+    }
+    const data = await response.json();
+    localStorage.setItem("token", data.token);
+    window.selectRole(role);
+  } catch (error) {
+    console.error(`${role} login failed:`, error);
+    alert("Something went wrong. Please try again later.");
+  }
+}
+
+window.adminLoginHandler = () => login(ADMIN_API, {
+  username: document.getElementById("username").value.trim(),
+  password: document.getElementById("password").value
+}, "admin");
+
+window.doctorLoginHandler = () => login(DOCTOR_API, {
+  email: document.getElementById("email").value.trim(),
+  password: document.getElementById("password").value
+}, "doctor");

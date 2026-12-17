@@ -123,3 +123,75 @@
   16. **Render the Header**: Finally, the `renderHeader()` function is called to initialize the header rendering process when the page loads.
 */
    
+
+function renderHeader() {
+  const headerDiv = document.getElementById("header");
+  if (!headerDiv) return;
+
+  const logo = `
+    <div class="logo-section logo-link">
+      <img src="/assets/images/logo/logo.png" alt="Hospital CMS Logo" class="logo-img">
+      <span class="logo-title">Hospital CMS</span>
+    </div>`;
+
+  if (window.location.pathname === "/" || window.location.pathname.endsWith("/index.html")) {
+    localStorage.removeItem("userRole");
+    headerDiv.innerHTML = `<header class="header">${logo}</header>`;
+    return;
+  }
+
+  const role = localStorage.getItem("userRole");
+  const token = localStorage.getItem("token");
+
+  if (["loggedPatient", "admin", "doctor"].includes(role) && !token) {
+    localStorage.removeItem("userRole");
+    alert("Session expired or invalid login. Please log in again.");
+    window.location.href = "/";
+    return;
+  }
+
+  let actions = "";
+  if (role === "admin") {
+    actions = `
+      <button id="addDocBtn" class="adminBtn" onclick="openModal('addDoctor')">Add Doctor</button>
+      <a href="#" onclick="logout()">Logout</a>`;
+  } else if (role === "doctor") {
+    actions = `
+      <button class="adminBtn" onclick="selectRole('doctor')">Home</button>
+      <a href="#" onclick="logout()">Logout</a>`;
+  } else if (role === "patient") {
+    actions = `
+      <button id="patientLogin" class="adminBtn">Login</button>
+      <button id="patientSignup" class="adminBtn">Sign Up</button>`;
+  } else if (role === "loggedPatient") {
+    actions = `
+      <button id="home" class="adminBtn" onclick="window.location.href='/pages/loggedPatientDashboard.html'">Home</button>
+      <button id="patientAppointments" class="adminBtn" onclick="window.location.href='/pages/patientAppointments.html'">Appointments</button>
+      <a href="#" onclick="logoutPatient()">Logout</a>`;
+  }
+
+  headerDiv.innerHTML = `<header class="header">${logo}<nav>${actions}</nav></header>`;
+  attachHeaderButtonListeners();
+}
+
+function attachHeaderButtonListeners() {
+  ["patientLogin", "patientSignup"].forEach((id) => {
+    const button = document.getElementById(id);
+    // openModal is exposed on window by the page's module script
+    if (button) button.addEventListener("click", () => window.openModal?.(id));
+  });
+}
+
+function logout() {
+  localStorage.removeItem("token");
+  localStorage.removeItem("userRole");
+  window.location.href = "/";
+}
+
+function logoutPatient() {
+  localStorage.removeItem("token");
+  localStorage.setItem("userRole", "patient");
+  window.location.href = "/pages/patientDashboard.html";
+}
+
+renderHeader();
