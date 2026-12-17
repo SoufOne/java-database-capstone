@@ -1,5 +1,10 @@
 package com.project.back_end.services;
 
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import java.util.Map;
+
+@org.springframework.stereotype.Service
 public class Service {
 // 1. **@Service Annotation**
 // The @Service annotation marks this class as a service component in Spring. This allows Spring to automatically detect it through component scanning
@@ -62,5 +67,18 @@ public class Service {
 // - If no filters are provided, it retrieves all appointments for the patient.
 // This flexible method supports patient-specific querying and enhances user experience on the client side.
 
+    private final TokenService tokenService;
 
+    public Service(TokenService tokenService) {
+        this.tokenService = tokenService;
+    }
+
+    // An empty body with 200 OK means the token is valid for this role
+    public ResponseEntity<Map<String, String>> validateToken(String token, String role) {
+        if (tokenService.validateToken(token, role)) {
+            return ResponseEntity.ok(Map.of());
+        }
+        return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                .body(Map.of("message", "Invalid or expired token"));
+    }
 }

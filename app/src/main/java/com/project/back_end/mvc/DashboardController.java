@@ -1,5 +1,11 @@
 package com.project.back_end.mvc;
 
+import com.project.back_end.services.Service;
+import org.springframework.stereotype.Controller;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+
+@Controller
 public class DashboardController {
 
 // 1. Set Up the MVC Controller Class:
@@ -26,5 +32,23 @@ public class DashboardController {
 //    - If the token is valid, forwards the user to the `"doctor/doctorDashboard"` view.
 //    - If the token is invalid, redirects to the root URL.
 
+    private final Service service;
 
+    public DashboardController(Service service) {
+        this.service = service;
+    }
+
+    @GetMapping("/adminDashboard/{token}")
+    public String adminDashboard(@PathVariable("token") String token) {
+        return view(token, "admin", "admin/adminDashboard");
+    }
+
+    @GetMapping("/doctorDashboard/{token}")
+    public String doctorDashboard(@PathVariable("token") String token) {
+        return view(token, "doctor", "doctor/doctorDashboard");
+    }
+
+    private String view(String token, String role, String view) {
+        return service.validateToken(token, role).getStatusCode().is2xxSuccessful() ? view : "redirect:/";
+    }
 }
