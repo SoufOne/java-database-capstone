@@ -10,6 +10,11 @@ services:
       - "3306:3306"
     volumes:
       - mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-prootpassword"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
 
   mongodb:
     image: mongo:7
@@ -23,6 +28,22 @@ services:
       - mongo-data:/data/db
       # Runs once, when the data volume is empty
       - ./db/mongo-init.js:/docker-entrypoint-initdb.d/mongo-init.js:ro
+
+  app:
+    build: ./app
+    image: smartclinic-backend:latest
+    container_name: clinic-app
+    environment:
+      # Inside Compose the databases are reached by service name, not localhost
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/cms?useSSL=false&allowPublicKeyRetrieval=true
+      SPRING_DATA_MONGODB_URI: mongodb://root:rootpassword@mongodb:27017/prescriptions?authSource=admin
+    ports:
+      - "8080:8080"
+    depends_on:
+      mysql:
+        condition: service_healthy
+      mongodb:
+        condition: service_started
 
 volumes:
   mysql-data:
